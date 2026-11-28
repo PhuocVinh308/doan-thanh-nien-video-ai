@@ -11,7 +11,17 @@ license: mit
 
 # 🔵 Trợ lý AI Tạo Clip Tuyên Truyền Đoàn Thanh Niên
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PhuocVinh308/doan-thanh-nien-video-ai/blob/main/Chay_Tren_Google_Colab.ipynb)
+
 Công cụ biến **MoneyPrinterTurbo** thành trợ lý dựng video tuyên truyền chuyên biệt cho **Đoàn Thanh niên** — **chỉ cần nhập kịch bản là tự động xuất ngay video hoàn chỉnh** có giọng đọc AI tiếng Việt, phụ đề đẹp, nhạc nền và ảnh/video hoạt động Đoàn.
+
+---
+
+## 🌐 Cách 1: Chạy Public MIỄN PHÍ 100% trên Google Colab (Khuyên dùng — 12 GB RAM, không cần cài đặt)
+
+1. Bấm nút **Open in Colab** ở ngay đầu trang này (hoặc mở trực tiếp: https://colab.research.google.com/github/PhuocVinh308/doan-thanh-nien-video-ai/blob/main/Chay_Tren_Google_Colab.ipynb).
+2. Trên thanh menu chọn **Runtime → Run all** (hoặc nhấn `Ctrl + F9`).
+3. Chờ ~1–2 phút để tự động cài đặt → bấm vào đường link **`https://xxxx.trycloudflare.com`** hiện ra ở cuối để dùng ngay và chia sẻ cho cả Chi đoàn!
 
 ---
 
