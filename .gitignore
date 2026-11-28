@@ -1,0 +1,14 @@
+# Heavy engine & generated outputs
+MoneyPrinterTurbo/
+output_clips/
+*.mp4
+*.mov
+*.mp3
+*.wav
+*.srt
+config.toml
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
