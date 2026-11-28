@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import unicodedata
 from datetime import datetime
 from pathlib import Path
@@ -78,7 +79,7 @@ def find_python_bin(mpt_dir: Path) -> Path:
         p = mpt_dir / rel
         if p.exists():
             return p
-    return Path(os.sys.executable)
+    return Path(sys.executable)
 
 
 def ensure_config(mpt_dir: Path) -> None:
