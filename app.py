@@ -3,6 +3,12 @@ import tempfile
 from pathlib import Path
 import streamlit as st
 
+from ai_video_gen import (
+    check_gpu_available,
+    generate_videos_gemini_veo,
+    generate_videos_wan21_local,
+    split_script_to_scene_prompts,
+)
 from engine import (
     BASE_DIR,
     DEFAULT_HASHTAGS,
@@ -58,7 +64,7 @@ st.markdown(
     """
     <div class="hero-box">
       <h1>🔵 TRỢ LÝ AI TẠO CLIP TUYÊN TRUYỀN ĐOÀN THANH NIÊN</h1>
-      <p>Chỉ cần nhập kịch bản (hoặc chọn mẫu sẵn) → Tự động lồng tiếng Việt AI, tạo phụ đề chuẩn đẹp, ghép ảnh/video hoạt động Đoàn → Xuất ngay video đăng Facebook, TikTok, YouTube.</p>
+      <p>Chỉ cần nhập kịch bản → AI tự sinh 100% video chuyển động thật (hoặc ghép ảnh hoạt động Đoàn), tự lồng tiếng Việt AI, tạo phụ đề màu xanh Đoàn → Xuất ngay clip MP4!</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -131,13 +137,13 @@ with st.sidebar:
     clip_duration = st.slider("Thời lượng mỗi cảnh/ảnh (giây)", min_value=3, max_value=10, value=5)
 
 # Main workspace
-col_left, col_right = st.columns([1.25, 1])
+col_left, col_right = st.columns([1.2, 1])
 
 with col_left:
     st.subheader("✍️ Bước 1: Nhập kịch bản tuyên truyền")
     title = st.text_input("Tiêu đề clip", key="title_val")
     script = st.text_area(
-        "Nội dung kịch bản (AI sẽ đọc nguyên văn nội dung này — không cần API key LLM)",
+        "Nội dung kịch bản (AI sẽ tự đọc và tự tạo video theo nội dung này)",
         height=240,
         key="script_val",
         help="Mỗi câu nên ngắn gọn, rõ ý, có dấu chấm/phẩy để giọng đọc ngắt nghỉ tự nhiên và phụ đề hiển thị đẹp.",
@@ -149,20 +155,52 @@ with col_left:
     custom_hashtags = st.text_input("Hashtag đăng bài", value=DEFAULT_HASHTAGS)
 
 with col_right:
-    st.subheader("🖼️ Bước 2: Chọn ảnh / video nền")
+    st.subheader("🎬 Bước 2: Chọn nguồn tạo video nền")
     source_mode = st.radio(
-        "Nguồn hình ảnh / video nền:",
+        "Cách tạo hình ảnh / video nền:",
         [
-            "Ảnh / Video hoạt động Đoàn từ máy tính (Khuyên dùng - Miễn phí 100%)",
-            "Tự động tìm video nền miễn phí trên mạng (Coverr / Pexels)",
+            "🤖 AI tự sinh 100% video thật (Wan2.1 - Miễn phí trên Colab T4 GPU)",
+            "⚡ AI tự sinh 100% video thật siêu nhanh (Google Veo API)",
+            "📸 Ảnh / Video hoạt động Đoàn từ máy tính (Miễn phí 100%)",
+            "🌐 Tìm video nền stock miễn phí trên mạng (Coverr / Pexels)",
         ],
     )
 
     uploaded_materials = []
     video_source = "local"
     video_terms = ""
+    ai_num_scenes = 4
+    ai_custom_style = ""
+    gemini_api_key = ""
+    wan_steps = 20
 
-    if source_mode.startswith("Ảnh / Video"):
+    if source_mode.startswith("🤖 AI tự sinh"):
+        has_gpu, gpu_info = check_gpu_available()
+        if has_gpu:
+            st.success(f"✅ Đã phát hiện GPU: **{gpu_info}** — sẵn sàng chạy Wan2.1 miễn phí!")
+        else:
+            st.warning(
+                f"⚠️ {gpu_info}\n\n"
+                "Trên **Google Colab**, hãy vào **Runtime → Change runtime type → T4 GPU**, rồi bấm **Run all** lại."
+            )
+        ai_num_scenes = st.slider("Số cảnh video AI cần sinh", min_value=2, max_value=6, value=3)
+        wan_steps = st.slider("Số bước khử nhiễu (ít hơn = nhanh hơn)", min_value=15, max_value=35, value=20)
+        ai_custom_style = st.text_input(
+            "Phong cách hình ảnh bổ sung (tùy chọn, tiếng Anh)",
+            placeholder="VD: bright documentary, vibrant Vietnam village",
+        )
+        st.caption("⏱️ Mỗi cảnh 3 giây trên Colab T4 GPU mất khoảng 2–3 phút (miễn phí 100%, không cần API key).")
+
+    elif source_mode.startswith("⚡ AI tự sinh"):
+        gemini_api_key = st.text_input("Nhập Google Gemini API Key (Veo)", type="password", placeholder="AIzaSy...")
+        ai_num_scenes = st.slider("Số cảnh video AI cần sinh", min_value=2, max_value=6, value=3)
+        ai_custom_style = st.text_input(
+            "Phong cách hình ảnh bổ sung (tùy chọn, tiếng Anh)",
+            placeholder="VD: cinematic documentary, Vietnamese youth volunteers",
+        )
+        st.caption("⚡ Google Veo sinh video 1080p chuyển động cực mượt (~30–60 giây/cảnh, yêu cầu Gemini API có quyền Veo).")
+
+    elif source_mode.startswith("📸 Ảnh / Video"):
         video_source = "local"
         uploaded_materials = st.file_uploader(
             "Kéo thả nhiều ảnh (.jpg, .png) hoặc video (.mp4) hoạt động Đoàn",
@@ -170,19 +208,16 @@ with col_right:
             accept_multiple_files=True,
         )
         if uploaded_materials:
-            st.success(f"Đã chọn **{len(uploaded_materials)}** tư liệu (ảnh sẽ tự động có hiệu ứng phóng to mượt mà).")
+            st.success(f"Đã chọn **{len(uploaded_materials)}** tư liệu.")
         else:
-            st.info("💡 Mẹo: Tải lên 3–8 ảnh hoạt động của chi đoàn (Mùa hè xanh, chuyển đổi số, tình nguyện...) để video chân thực nhất và chạy không cần bất kỳ API key nào.")
+            st.info("💡 Tải lên 3–8 ảnh/video hoạt động của chi đoàn để ghép thành clip.")
     else:
         online_provider = st.selectbox("Kho video nền online", ["coverr", "pexels", "pixabay"])
         video_source = online_provider
         video_terms = st.text_input(
             "Từ khóa tìm video nền (tiếng Anh, cách nhau bằng dấu phẩy)",
             key="terms_val",
-            help="Ví dụ: youth volunteer, green environment, digital technology, community",
         )
-        if online_provider in ("pexels", "pixabay"):
-            st.caption("⚠️ Lưu ý: Pexels/Pixabay cần điền API key miễn phí trong `MoneyPrinterTurbo/config.toml`.")
 
 st.divider()
 
@@ -190,57 +225,112 @@ if st.button("🎬 TẠO VIDEO TUYÊN TRUYỀN NGAY", type="primary", use_contai
     if not script.strip():
         st.warning("Vui lòng nhập nội dung kịch bản trước khi tạo video.")
         st.stop()
-    if video_source == "local" and not uploaded_materials:
-        st.warning("Vui lòng tải lên ít nhất 1 ảnh hoặc video hoạt động Đoàn (hoặc chuyển sang nguồn video online).")
+    if source_mode.startswith("📸 Ảnh / Video") and not uploaded_materials:
+        st.warning("Vui lòng tải lên ít nhất 1 ảnh hoặc video hoạt động Đoàn.")
         st.stop()
 
-    with st.spinner("⏳ Đang lồng tiếng Việt AI, tạo phụ đề và dựng video... (thường mất 20–60 giây)"):
-        with tempfile.TemporaryDirectory() as tmpdir:
-            local_paths = []
-            if video_source == "local" and uploaded_materials:
-                for idx, uf in enumerate(uploaded_materials):
-                    ext = Path(uf.name).suffix or ".jpg"
-                    p = Path(tmpdir) / f"mat_{idx:02d}{ext}"
-                    p.write_bytes(uf.getvalue())
-                    local_paths.append(str(p))
+    status_box = st.status("🚀 Đang xử lý tạo video tuyên truyền...", expanded=True)
 
-            bgm_type = "random"
-            bgm_file_path = None
-            if bgm_choice == "Không dùng nhạc nền":
-                bgm_type = "none"
-            elif bgm_choice.startswith("Tải file") and bgm_upload is not None:
-                bgm_type = "custom"
-                p_bgm = Path(tmpdir) / "custom_bgm.mp3"
-                p_bgm.write_bytes(bgm_upload.getvalue())
-                bgm_file_path = str(p_bgm)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        local_paths = []
+        actual_source = video_source
 
-            ok, info = build_video_from_script(
-                title=title,
-                script=script,
-                voice_name=VOICES[voice_label],
-                voice_rate=voice_rate,
+        # Bước A: Nếu chọn AI tự sinh 100% video thật
+        if source_mode.startswith("🤖 AI tự sinh"):
+            prompts = split_script_to_scene_prompts(script, num_scenes=ai_num_scenes, custom_style=ai_custom_style)
+            status_box.write(f"🧠 Đã chia kịch bản thành **{len(prompts)} cảnh** để AI tự quay video...")
+
+            def cb(cur, total, msg):
+                status_box.write(f"🎬 {msg}")
+
+            ok_gen, gen_paths, gen_msg = generate_videos_wan21_local(
+                prompts=prompts,
+                out_dir=tmp_path / "ai_scenes",
                 aspect=aspect,
-                video_source=video_source,
-                local_materials=local_paths,
-                video_terms=video_terms,
-                subtitle_preset=subtitle_preset,
-                subtitle_enabled=subtitle_enabled,
-                font_size=font_size,
-                bgm_type=bgm_type,
-                bgm_file=bgm_file_path,
-                bgm_volume=bgm_volume,
-                clip_duration=clip_duration,
-                unit_name=unit_name,
-                custom_hashtags=custom_hashtags,
+                num_frames=49,
+                num_inference_steps=wan_steps,
+                progress_cb=cb,
             )
+            if not ok_gen:
+                status_box.update(label="❌ Sinh video AI thất bại", state="error")
+                st.error(gen_msg)
+                st.stop()
+            status_box.write(f"✅ {gen_msg}")
+            local_paths = gen_paths
+            actual_source = "local"
+
+        elif source_mode.startswith("⚡ AI tự sinh"):
+            prompts = split_script_to_scene_prompts(script, num_scenes=ai_num_scenes, custom_style=ai_custom_style)
+            status_box.write(f"🧠 Đã chia kịch bản thành **{len(prompts)} cảnh** để Google Veo sinh video...")
+
+            def cb_veo(cur, total, msg):
+                status_box.write(f"⚡ {msg}")
+
+            ok_gen, gen_paths, gen_msg = generate_videos_gemini_veo(
+                prompts=prompts,
+                out_dir=tmp_path / "veo_scenes",
+                api_key=gemini_api_key,
+                aspect=aspect,
+                progress_cb=cb_veo,
+            )
+            if not ok_gen:
+                status_box.update(label="❌ Sinh video Google Veo thất bại", state="error")
+                st.error(gen_msg)
+                st.stop()
+            status_box.write(f"✅ {gen_msg}")
+            local_paths = gen_paths
+            actual_source = "local"
+
+        elif source_mode.startswith("📸 Ảnh / Video") and uploaded_materials:
+            for idx, uf in enumerate(uploaded_materials):
+                ext = Path(uf.name).suffix or ".jpg"
+                p = tmp_path / f"mat_{idx:02d}{ext}"
+                p.write_bytes(uf.getvalue())
+                local_paths.append(str(p))
+            actual_source = "local"
+
+        # Nhạc nền tùy chọn
+        bgm_type = "random"
+        bgm_file_path = None
+        if bgm_choice == "Không dùng nhạc nền":
+            bgm_type = "none"
+        elif bgm_choice.startswith("Tải file") and bgm_upload is not None:
+            bgm_type = "custom"
+            p_bgm = tmp_path / "custom_bgm.mp3"
+            p_bgm.write_bytes(bgm_upload.getvalue())
+            bgm_file_path = str(p_bgm)
+
+        # Bước B: Lồng tiếng Việt, tạo phụ đề màu xanh Đoàn và ghép thành MP4 hoàn chỉnh
+        status_box.write("🎙️ Đang lồng tiếng Việt AI (Edge-TTS), tạo phụ đề và ghép video hoàn chỉnh...")
+        ok, info = build_video_from_script(
+            title=title,
+            script=script,
+            voice_name=VOICES[voice_label],
+            voice_rate=voice_rate,
+            aspect=aspect,
+            video_source=actual_source,
+            local_materials=local_paths,
+            video_terms=video_terms,
+            subtitle_preset=subtitle_preset,
+            subtitle_enabled=subtitle_enabled,
+            font_size=font_size,
+            bgm_type=bgm_type,
+            bgm_file=bgm_file_path,
+            bgm_volume=bgm_volume,
+            clip_duration=clip_duration,
+            unit_name=unit_name,
+            custom_hashtags=custom_hashtags,
+        )
 
     if not ok:
+        status_box.update(label="❌ Dựng video thất bại", state="error")
         st.error(f"❌ Tạo video thất bại: {info.get('error', 'Lỗi không xác định')}")
         if info.get("stderr"):
             with st.expander("Xem chi tiết lỗi kỹ thuật"):
                 st.code(info["stderr"])
     else:
-        st.success("✅ Đã tạo xong clip tuyên truyền!")
+        status_box.update(label="✅ Đã tạo xong clip tuyên truyền!", state="complete")
         res_col1, res_col2 = st.columns([1, 1])
         video_path = Path(info["video_path"])
         with res_col1:
